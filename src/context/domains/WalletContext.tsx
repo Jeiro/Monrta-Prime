@@ -185,7 +185,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     addNotification(`Your ${asset} deposit of ${amount} has been submitted for review.`, { title: "Deposit submitted", type: "info", eventKey: `deposit:submitted:${newTx.id}`, action: { label: "View wallet", view: "dashboard-wallet" } });
     dispatchTransactionalEmail(user.email, "DEPOSIT_SUBMITTED", `deposit:submitted:${newTx.id}`, { name: user.name, amount, asset, transactionId: newTx.id, status: "pending" });
     notifyAdmins(`${user.email || "A user"} submitted a ${asset} deposit of ${amount} for review.`, { title: "Deposit requires review", type: "warning", eventKey: `deposit:review:${newTx.id}`, action: { label: "Review deposits", view: "dashboard-admin" } });
-    toast.success("Deposit submitted for admin review");
+    toast.success("Deposit submitted");
     return true;
   };
 

@@ -1,9 +1,19 @@
-import React, { useState } from "react";
-import toast from "react-hot-toast";
+import React, { useEffect, useMemo, useState } from "react";
+import { useUser } from "@clerk/clerk-react";
 import { useSession } from "../context/domains/SessionContext";
 import { useKyc } from "../context/domains/KycContext";
-import { AlertTriangle, CheckCircle2, Clock, Shield, XCircle } from "lucide-react";
-import { KYC_DOCUMENT_TYPES } from "../services";
+import { AlertTriangle, CheckCircle2, Clock, CloudUpload, Shield, X, XCircle } from "lucide-react";
+import {
+  KYC_DOCUMENT_TYPES,
+  KYC_IMAGE_TYPES,
+  kycBackRequired,
+  uploadKycImage,
+  validateKycImage,
+  validateKycImages,
+  type KycImageSlot,
+} from "../services/kycService";
+import { proofErrorMessage } from "../services/depositProofService";
+import { useSupabaseClient } from "../lib/supabase";
 import type { KycSubmission } from "../types";
 import { Alert, Badge, Button, Input, SectionCard, Select } from "../components/ui";
 import { formatDateTime } from "../lib/format";
@@ -32,6 +42,70 @@ const StatusIcon: React.FC<{ status: KycSubmission["status"] }> = ({ status }) =
   return <AlertTriangle size={11} />;
 };
 
+/** One drop-zone per document side, with a local preview of the chosen file. */
+const KycImageField: React.FC<{
+  label: string;
+  hint: string;
+  required: boolean;
+  file?: File;
+  disabled: boolean;
+  onChange: (file: File | undefined) => void;
+}> = ({ label, hint, required, file, disabled, onChange }) => {
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : ""), [file]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  // Shown next to the field it belongs to rather than as a toast.
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <div className="min-w-0 space-y-2">
+      <p className="text-sm font-medium text-ink">
+        {label} {required ? <span className="text-negative">*</span> : <span className="text-xs font-normal text-faint">(optional)</span>}
+      </p>
+      {file ? (
+        <div className="relative rounded-lg border border-line bg-panel p-2">
+          <img src={preview} alt={`Selected ${label.toLowerCase()}`} className="h-36 w-full rounded object-contain" />
+          <p className="mt-2 truncate text-2xs text-muted">{file.name}</p>
+          <button
+            type="button"
+            aria-label={`Remove ${label.toLowerCase()}`}
+            disabled={disabled}
+            onClick={() => onChange(undefined)}
+            className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full bg-ground text-ink disabled:opacity-50"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ) : (
+        <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-line bg-panel px-3 py-5 text-center text-xs text-muted transition-colors hover:border-accent focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30">
+          <CloudUpload size={28} aria-hidden="true" className="text-accent" />
+          <span>{hint}</span>
+          <span className="text-2xs text-faint">JPG, PNG or WebP · max 5 MB</span>
+          <input
+            type="file"
+            aria-label={`Upload ${label.toLowerCase()}`}
+            accept={KYC_IMAGE_TYPES.join(",")}
+            disabled={disabled}
+            className="sr-only"
+            onChange={(event) => {
+              const chosen = event.target.files?.[0];
+              event.target.value = "";
+              if (!chosen) return;
+              const problem = validateKycImage(chosen);
+              setError(problem);
+              if (!problem) onChange(chosen);
+            }}
+          />
+        </label>
+      )}
+      {error && !file && (
+        <p role="alert" className="text-xs text-negative">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
+
 const statusTone = (status: KycSubmission["status"]) =>
   status === "approved"
     ? "positive"
@@ -44,7 +118,17 @@ const statusTone = (status: KycSubmission["status"]) =>
 export const DashboardKYC: React.FC = () => {
   const { user } = useSession();
   const { submitKyc } = useKyc();
+  const { user: clerkUser } = useUser();
+  const supabase = useSupabaseClient();
   const currentKyc = user.kyc || emptyKyc;
+  const [images, setImages] = useState<Partial<Record<KycImageSlot, File>>>({});
+  // Reuse finished uploads if a later upload or the final save fails and the
+  // user retries, so storage doesn't collect duplicate copies.
+  const uploaded = useMemo(() => new Map<File, string>(), [supabase, clerkUser?.id]);
+  const setImage = (slot: KycImageSlot) => (file: File | undefined) => {
+    setImages((current) => ({ ...current, [slot]: file }));
+    setSubmitError(null);
+  };
   const [documentType, setDocumentType] = useState(
     currentKyc.documentType || currentKyc.idType || "Government ID"
   );
@@ -67,9 +151,29 @@ export const DashboardKYC: React.FC = () => {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setSubmitError(null);
+    if (isSubmitting) return;
+
+    const problem = validateKycImages(documentType, images);
+    if (problem || !clerkUser?.id) {
+      setSubmitError(problem || "Please sign in before submitting verification.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
+      const upload = async (file?: File) => {
+        if (!file) return "";
+        let path = uploaded.get(file);
+        if (!path) {
+          path = await uploadKycImage(supabase, clerkUser.id, file);
+          uploaded.set(file, path);
+        }
+        return path;
+      };
+      const frontImage = await upload(images.front);
+      const backImage = await upload(images.back);
+      const proofOfAddressImage = await upload(images.proofOfAddress);
+
       await submitKyc({
         idType: documentType,
         documentType,
@@ -78,16 +182,19 @@ export const DashboardKYC: React.FC = () => {
         address,
         city,
         country,
-        frontImage: "",
-        backImage: "",
-        proofOfAddressImage: "",
+        frontImage,
+        backImage,
+        proofOfAddressImage,
         status: "pending",
       });
-      toast.success("Verification submitted successfully");
+      setImages({});
+      uploaded.clear();
+      // Success/failure toasts come from KycContext.submitKyc.
     } catch (err) {
       console.error("Error submitting KYC:", err);
-      setSubmitError("Failed to submit verification. Please check your connection and try again.");
-      toast.error("Failed to submit verification");
+      setSubmitError(
+        proofErrorMessage(err, "Failed to submit verification. Please check your connection and try again.")
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -216,6 +323,40 @@ export const DashboardKYC: React.FC = () => {
                 onChange={(event) => setCountry(event.target.value)}
               />
             </div>
+
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-semibold text-ink">Document images</legend>
+              <p className="text-xs text-muted">
+                Clear, uncropped photos with all four corners visible. Only you and our verification
+                team can view them.
+              </p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <KycImageField
+                  label={documentType === "Passport" ? "Passport photo page" : "Front of document"}
+                  hint="Click to upload the front"
+                  required
+                  file={images.front}
+                  disabled={isSubmitting}
+                  onChange={setImage("front")}
+                />
+                <KycImageField
+                  label="Back of document"
+                  hint="Click to upload the back"
+                  required={kycBackRequired(documentType)}
+                  file={images.back}
+                  disabled={isSubmitting}
+                  onChange={setImage("back")}
+                />
+                <KycImageField
+                  label="Proof of address"
+                  hint="Utility bill or bank statement from the last 3 months"
+                  required={false}
+                  file={images.proofOfAddress}
+                  disabled={isSubmitting}
+                  onChange={setImage("proofOfAddress")}
+                />
+              </div>
+            </fieldset>
 
             <Alert tone="info" title="What happens next">
               Our verification team reviews your details after submission. If anything further is

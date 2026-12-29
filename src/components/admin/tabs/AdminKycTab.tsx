@@ -18,6 +18,10 @@ import {
   Textarea,
 } from "../../ui";
 import { AdminTabHeader, AdminTabShell } from "../AdminTabShell";
+import { ProofImages } from "../DepositProofViewer";
+import { useSession } from "@clerk/clerk-react";
+import { useSupabaseClient } from "../../../lib/supabase";
+import { KYC_DOCUMENT_BUCKET } from "../../../services/depositProofService";
 
 type KycRow = CoreUserProfile & { kyc?: KycSubmission; kycStatus: KycStatus };
 
@@ -37,6 +41,8 @@ const getDocumentCount = (kyc?: KycSubmission) =>
 export const AdminKycTab: React.FC = () => {
   const { usersDirectory } = useAdminUsers();
   const { allKycSubmissions, adminKycReview } = useKyc();
+  const supabase = useSupabaseClient();
+  const { session } = useSession();
   const [searchQuery, setSearchQuery] = useState("");
   const [adminNotes, setAdminNotes] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -331,12 +337,32 @@ export const AdminKycTab: React.FC = () => {
                     Documents
                   </p>
                   {[
-                    { title: "Primary document", url: open.kyc.frontImage },
-                    { title: "Back of document", url: open.kyc.backImage },
+                    { title: "Front of document", url: open.kyc.frontImage },
+                    {
+                      title: "Back of document",
+                      url: open.kyc.backImage,
+                      optional: (open.kyc.documentType || open.kyc.idType) === "Passport",
+                    },
                     { title: "Proof of address", url: open.kyc.proofOfAddressImage, optional: true },
                   ].map((doc) => (
                     <div key={doc.title}>
-                      {doc.url ? (
+                      {doc.url && !/^https?:\/\//i.test(doc.url) ? (
+                        // Private upload in the kyc-documents bucket: shown via short-lived signed URLs.
+                        <div className="rounded-lg border border-line bg-panel p-3">
+                          <p className="flex items-center gap-2 text-xs text-ink">
+                            <FileText size={14} /> {doc.title}
+                          </p>
+                          <ProofImages
+                            key={JSON.stringify([session?.id, open.id, doc.url])}
+                            client={supabase}
+                            ownerId={open.id}
+                            paths={[doc.url]}
+                            bucket={KYC_DOCUMENT_BUCKET}
+                            label={doc.title}
+                            defaultOpen
+                          />
+                        </div>
+                      ) : doc.url ? (
                         <a
                           href={doc.url}
                           target="_blank"
