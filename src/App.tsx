@@ -12,7 +12,8 @@ import { RouteTransition } from "./components/RouteTransition";
 import { useUser, AuthenticateWithRedirectCallback } from "@clerk/clerk-react";
 import { Toaster } from "react-hot-toast";
 import { useSupabaseClient, ensureUserRow } from "./lib/supabase";
-import { useCurrentUser } from "./hooks/useCurrentUser";
+import { useCurrentUser, refreshProfileQuietly } from "./hooks/useCurrentUser";
+import { AccountSuspendedPage } from "./pages/AccountSuspendedPage";
 
 // Pages (Lazy Loaded)
 const PublicHome = lazy(() => import("./pages/PublicHome").then(m => ({ default: m.PublicHome })));
@@ -148,7 +149,7 @@ function WalletRoute() {
 function AppShell() {
   // Identity & role come entirely from Clerk (signed-in state) + Supabase
   // (role) — the single source of truth for the route guards below.
-  const { isLoggedIn, isAdmin, isReady } = useCurrentUser();
+  const { isLoggedIn, isAdmin, isReady, profile } = useCurrentUser();
   const navigate = useNavigate();
   const location = useLocation();
   const localDev = import.meta.env.VITE_LOCAL_DEV === "true";
@@ -166,6 +167,21 @@ function AppShell() {
       ensureUserRow(supabase, clerkUser);
     }
   }, [isSignedIn, clerkUser?.id]);
+
+  // Re-check account status when the user returns to the tab, so a
+  // suspension made while they are signed in locks them out promptly.
+  useEffect(() => {
+    if (!isSignedIn || !clerkUser) return;
+    const recheck = () => {
+      if (document.visibilityState === "visible") void refreshProfileQuietly(supabase, clerkUser.id);
+    };
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [isSignedIn, clerkUser?.id, supabase]);
 
   // Rewrite legacy hash deep-links onto real routes.
   useEffect(() => {
@@ -253,6 +269,11 @@ function AppShell() {
 
   const isAdminUser = isLoggedIn && isAdmin;
   const isAuthenticatedUser = isLoggedIn && !isAdmin;
+
+  // Suspended or banned accounts see only the lock-out screen.
+  if (isAuthenticatedUser && (profile?.status === "suspended" || profile?.status === "banned")) {
+    return <AccountSuspendedPage email={profile.email} />;
+  }
 
   // Admins only ever see the admin dashboard (pre-router behavior, kept).
   if (isAdminUser && location.pathname !== "/admin") {

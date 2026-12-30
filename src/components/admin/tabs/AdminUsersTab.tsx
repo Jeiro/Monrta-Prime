@@ -529,8 +529,12 @@ const UserDrawer: React.FC<{
 
           <Section title="Account Actions" icon={<AlertTriangle size={15} className="text-warning" />}>
             <div className="flex flex-wrap gap-2">
-              <Button variant="positive" size="sm" icon={UserCheck} onClick={onActivate}>Activate</Button>
-              <Button variant="secondary" size="sm" icon={Ban} onClick={onSuspend}>Suspend</Button>
+              <Button variant="positive" size="sm" icon={UserCheck} onClick={onActivate}
+                disabled={user.status === "active" || Boolean(busyAction)}
+                loading={busyAction === `status-active-${user.email}`}>Activate</Button>
+              <Button variant="secondary" size="sm" icon={Ban} onClick={onSuspend}
+                disabled={user.status === "suspended" || Boolean(busyAction)}
+                loading={busyAction === `status-suspended-${user.email}`}>Suspend</Button>
               <Button variant="secondary" size="sm" icon={Key} onClick={onResetPassword}>Reset Password</Button>
             </div>
           </Section>
