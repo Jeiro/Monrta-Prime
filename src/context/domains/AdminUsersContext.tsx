@@ -17,7 +17,7 @@ interface AdminUsersContextType extends AdminUsersDataContextType {
     amount: number,
     txData?: { type: "credit" | "debit"; amount: number; label: string; notes: string }
   ) => Promise<void>;
-  adminChangeUserStatus: (email: string, status: "active" | "suspended" | "banned") => void;
+  adminChangeUserStatus: (email: string, status: "active" | "suspended" | "banned") => Promise<void>;
   adminResetUserPassword: (email: string) => void;
 }
 
@@ -114,22 +114,28 @@ export const AdminUsersProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
+  // Throws on failure so the admin sees an error instead of a false success.
   const adminChangeUserStatus = async (email: string, statusText: "active" | "suspended" | "banned") => {
-    try {
-      const targetUserId = usersDirectory.find(item => item.email.toLowerCase() === email.toLowerCase())?.id;
-      if (targetUserId) {
-        const { error } = await supabase.from("users").update({ status: statusText }).eq("id", targetUserId);
-        if (error) console.error("Failed to sync status to Supabase:", error);
-      }
+    const targetUserId = usersDirectory.find(item => item.email.toLowerCase() === email.toLowerCase())?.id;
+    if (!targetUserId) throw new Error(`No account found for ${email}.`);
 
-      if (user.email && user.email.toLowerCase() === email.toLowerCase()) {
-        setUser(prev => ({ ...prev, status: statusText }));
-      }
-      handleLog("User Access Permissions Changed", `Restructured status of ${email} to ${statusText}.`, user.email || "admin", "alert");
-      addNotification(`Safety rules enforced: account [${email}] set to ${statusText}.`);
-    } catch (e) {
-      console.error("Error updating user status:", e);
+    // .select() so a write that RLS silently filtered out (0 rows) is caught too.
+    const { data, error } = await supabase
+      .from("users")
+      .update({ status: statusText })
+      .eq("id", targetUserId)
+      .select("id, status");
+    if (error) throw new Error(`Could not change ${email} to ${statusText}: ${error.message}`);
+    if (!data?.length || data[0].status !== statusText) {
+      throw new Error(`Could not change ${email} to ${statusText}: the database did not save the change.`);
     }
+
+    await refreshUsersDirectory();
+    if (user.email && user.email.toLowerCase() === email.toLowerCase()) {
+      setUser(prev => ({ ...prev, status: statusText }));
+    }
+    handleLog("User Access Permissions Changed", `Restructured status of ${email} to ${statusText}.`, user.email || "admin", "alert");
+    addNotification(`Safety rules enforced: account [${email}] set to ${statusText}.`);
   };
 
   const adminResetUserPassword = (email: string) => {

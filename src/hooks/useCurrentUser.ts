@@ -93,6 +93,21 @@ function load(supabase: SupabaseClient, userId: string, retries = 5): Promise<vo
   return inFlight;
 }
 
+/**
+ * Re-reads the signed-in profile without the loading state (no spinner
+ * flash), so a suspension made while the user is signed in takes effect
+ * when they come back to the tab. Errors keep the current profile.
+ */
+export async function refreshProfileQuietly(supabase: SupabaseClient, userId: string): Promise<void> {
+  if (state.userId !== userId || state.loading) return;
+  const { data } = await supabase
+    .from("users")
+    .select("id, email, name, role, status, balance")
+    .eq("id", userId)
+    .maybeSingle();
+  if (data && state.userId === userId) setState({ profile: data as CurrentUserProfile });
+}
+
 export function useCurrentUser() {
   const { isSignedIn, isLoaded: clerkLoaded } = useClerkAuth();
   const { user: clerkUser } = useClerkUser();
