@@ -16,11 +16,12 @@ export function DepositProofViewer({ transaction }: { transaction: Transaction }
   // Changing the account or evidence resets both UI state and its private cache.
   return <ProofImages key={JSON.stringify([session?.id, transaction.id, transaction.userId, giftCard, paths])}
     client={supabase} ownerId={transaction.userId || ""} paths={paths}
-    bucket={giftCard ? GIFT_CARD_BUCKET : DEPOSIT_PROOF_BUCKET} giftCard={giftCard} />;
+    bucket={giftCard ? GIFT_CARD_BUCKET : DEPOSIT_PROOF_BUCKET} label={giftCard ? "Gift card" : "Deposit proof"} />;
 }
 
-function ProofImages({ client, ownerId, paths, bucket, giftCard }: {
-  client: SupabaseClient; ownerId: string; paths: string[]; bucket: ProofBucket; giftCard: boolean;
+/** Private-bucket image viewer using short-lived signed URLs. Remount (key) it when the owner or paths change. */
+export function ProofImages({ client, ownerId, paths, bucket, label, defaultOpen = false }: {
+  client: SupabaseClient; ownerId: string; paths: string[]; bucket: ProofBucket; label: string; defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,6 +36,12 @@ function ProofImages({ client, ownerId, paths, bucket, giftCard }: {
   useEffect(() => {
     active.current = true;
     return () => { active.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (defaultOpen) void load();
+    // Only on mount: later toggles are the user's choice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const load = useCallback(async (refresh = false) => {
@@ -78,7 +85,7 @@ function ProofImages({ client, ownerId, paths, bucket, giftCard }: {
               if (!busy) void load();
             }
           }} className="block min-h-11 text-sm text-accent">
-          <img src={proof.url} alt={`${giftCard ? "Gift card" : "Deposit proof"} image ${index + 1}`} referrerPolicy="no-referrer"
+          <img src={proof.url} alt={`${label} image ${index + 1}`} referrerPolicy="no-referrer"
             onError={() => {
               links.invalidate(proof.path);
               setProofs(current => current.map(item => item.path === proof.path

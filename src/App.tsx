@@ -10,6 +10,7 @@ import { GlobalModals } from "./components/GlobalModals";
 import { RouteTransition } from "./components/RouteTransition";
 
 import { useUser, AuthenticateWithRedirectCallback } from "@clerk/clerk-react";
+import { Toaster } from "react-hot-toast";
 import { useSupabaseClient, ensureUserRow } from "./lib/supabase";
 import { useCurrentUser } from "./hooks/useCurrentUser";
 
@@ -382,6 +383,24 @@ export default function App() {
   return (
     <AppProviders>
       <AppShell />
+      {/* Renders every toast() raised across the app; without it they are silent. */}
+      <Toaster
+        position="top-center"
+        containerStyle={{ top: 88 }}
+        toastOptions={{
+          duration: 4000,
+          style: {
+            background: "var(--color-surface)",
+            color: "var(--color-ink)",
+            border: "1px solid var(--color-line)",
+            borderRadius: "0.75rem",
+            fontSize: "0.875rem",
+            maxWidth: "26rem",
+          },
+          success: { iconTheme: { primary: "var(--color-positive)", secondary: "var(--color-surface)" } },
+          error: { duration: 6000, iconTheme: { primary: "var(--color-negative)", secondary: "var(--color-surface)" } },
+        }}
+      />
     </AppProviders>
   );
 }

@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const DEPOSIT_PROOF_BUCKET = "deposit-proofs";
 export const GIFT_CARD_BUCKET = "gift-card-proofs";
-export type ProofBucket = typeof DEPOSIT_PROOF_BUCKET | typeof GIFT_CARD_BUCKET;
+export const KYC_DOCUMENT_BUCKET = "kyc-documents";
+export type ProofBucket = typeof DEPOSIT_PROOF_BUCKET | typeof GIFT_CARD_BUCKET | typeof KYC_DOCUMENT_BUCKET;
 export const PROOF_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 export const MAX_PROOF_IMAGE_BYTES = 5 * 1024 * 1024;
 export const SIGNED_PROOF_SECONDS = 300;
